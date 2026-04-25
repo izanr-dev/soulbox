@@ -1,6 +1,6 @@
-# SoulCompiler
+# SoulBox
 
-A small AI companion that has its own daily rhythm, remembers you, and texts first when the moment fits.
+A small AI system that has its own daily rhythm, remembers you, and texts first when the moment fits.
 
 Runs locally on Apple Silicon via [MLX](https://github.com/ml-explore/mlx). No cloud calls.
 
