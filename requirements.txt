@@ -1,0 +1,5 @@
+mlx-lm>=0.21
+pydantic>=2.6
+fastapi>=0.110
+uvicorn>=0.27
+python-multipart>=0.0.9

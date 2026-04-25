@@ -1,0 +1,1270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Soul Compiler</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #F4F6FA;
+    --fg: #05070D;
+    --muted: rgba(5, 7, 13, 0.55);
+    --line: rgba(5, 7, 13, 0.14);
+    --line-strong: rgba(5, 7, 13, 0.28);
+    --bubble-user: #E6E9F0;
+    --bubble-char: #FFFFFF;
+    --accent: #05070D;
+    --accent-hot: #FF2A7A;
+    --pill-awake: #FF2A7A;
+    --pill-sleep: rgba(5, 7, 13, 0.30);
+    --pill-busy:  rgba(5, 7, 13, 0.55);
+    --pill-forced:#05070D;
+    --err: #05070D;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: "Montserrat", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    height: 100vh;
+  }
+  main {
+    display: flex; flex-direction: column;
+    border-right: 1px solid var(--line);
+    min-width: 0; min-height: 0;     /* let #log shrink so its overflow:auto kicks in */
+    overflow: hidden;
+  }
+  header { flex-shrink: 0; }
+  form#compose { flex-shrink: 0; }
+  header {
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    flex-wrap: wrap;
+  }
+  header .left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  header .right { display: flex; align-items: center; gap: 8px; }
+  header h1 { margin: 0; font-size: 16px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 250px; }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12px; padding: 3px 10px; border-radius: 99px;
+    background: var(--bubble-user); color: var(--fg);
+  }
+  .pill .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--pill-awake); }
+  .pill.sleeping .dot { background: var(--pill-sleep); }
+  .pill.busy .dot     { background: var(--pill-busy); }
+  .pill.forced .dot   { background: var(--pill-forced); animation: throb 2s infinite; }
+  .pill.pending .dot  { background: var(--pill-busy); animation: throb 2s infinite; }
+  @keyframes throb { 0%,100% { opacity: 1 } 50% { opacity: 0.35 } }
+
+  .skip-wrap { position: relative; }
+  .skip-menu {
+    position: absolute; right: 0; top: 110%;
+    background: var(--bubble-char); border: 1px solid var(--line); border-radius: 10px;
+    padding: 4px; display: flex; flex-direction: column; gap: 2px; z-index: 5;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+  }
+  .skip-menu button { width: 80px; text-align: left; }
+
+  .bubble .pending-tail {
+    font-size: 10px; color: var(--muted); margin-top: 4px; font-style: italic;
+  }
+
+  #log {
+    flex: 1; overflow-y: auto; padding: 24px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .bubble { max-width: 70%; padding: 9px 13px; border-radius: 14px; white-space: pre-wrap; word-wrap: break-word; font-size: 12.5px; line-height: 1.5; }
+  .bubble.user { align-self: flex-end; background: var(--bubble-user); }
+  .bubble.assistant {
+    align-self: flex-start; background: var(--bubble-char); border: 1px solid var(--line);
+  }
+  .bubble .who { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .bubble.typing .body::after {
+    content: '…'; display: inline-block; animation: dots 1.2s infinite; color: var(--muted);
+  }
+  @keyframes dots { 0%,20% { content: '·' } 40% { content: '··' } 60%,100% { content: '···' } }
+  .system-banner {
+    align-self: center; font-size: 12px; color: var(--muted);
+    padding: 6px 12px; border: 1px dashed var(--line); border-radius: 10px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .system-banner button {
+    font-size: 12px; padding: 3px 10px;
+    background: var(--accent); color: var(--bg); border: none; border-radius: 8px; cursor: pointer;
+  }
+
+  form#compose {
+    padding: 14px 20px; border-top: 1px solid var(--line);
+    display: flex; gap: 8px; align-items: flex-end;
+  }
+  textarea, input[type="text"] {
+    flex: 1; font: inherit; color: inherit; background: transparent;
+    border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; resize: none;
+    line-height: 1.3;
+  }
+  textarea#input {
+    min-height: 40px; max-height: 140px; height: 40px; overflow-y: auto;
+  }
+  textarea:focus, input[type="text"]:focus { outline: 1px solid var(--accent-hot); border-color: var(--accent-hot); }
+  button {
+    font: inherit; color: var(--bg); background: var(--accent);
+    border: none; border-radius: 10px; padding: 0 16px; cursor: pointer; height: 40px;
+  }
+  button.ghost { background: transparent; color: var(--fg); border: 1px solid var(--line); height: auto; padding: 4px 10px; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button.small { height: auto; padding: 4px 10px; font-size: 12px; }
+
+  /* Right panel */
+  aside {
+    display: flex; flex-direction: column;
+    min-height: 0; overflow: hidden;
+  }
+  aside .tabs { display: flex; border-bottom: 1px solid var(--line); flex-shrink: 0; }
+  aside .tab {
+    flex: 1; text-align: center; padding: 10px;
+    cursor: pointer; font-size: 12px; color: var(--muted);
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+  }
+  aside .tab.active { color: var(--fg); border-bottom-color: var(--accent-hot); }
+  aside .content { flex: 1; overflow-y: auto; padding: 16px 20px; }
+  aside .pane { display: none; }
+  aside .pane.active { display: block; }
+
+  aside h2 {
+    font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em;
+    color: var(--muted); margin: 18px 0 6px; font-weight: 500;
+  }
+  aside h2:first-child { margin-top: 0; }
+  aside .kv { display: flex; justify-content: space-between; padding: 2px 0; font-size: 13px; }
+  aside .tag {
+    display: inline-block; font-size: 12px; background: var(--bubble-user);
+    padding: 2px 8px; border-radius: 8px; margin: 2px 4px 2px 0;
+  }
+  aside .empty { color: var(--muted); font-size: 12px; font-style: italic; }
+  aside pre.json {
+    background: var(--bubble-char); border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px; font-size: 11px; overflow-x: auto; color: var(--fg);
+    font-family: "Montserrat", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    white-space: pre-wrap; word-wrap: break-word;
+  }
+
+  .event {
+    border: 1px solid var(--line); border-radius: 10px;
+    padding: 8px 10px; margin-bottom: 8px; background: var(--bubble-char);
+  }
+  .event .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .event .name { font-weight: 500; font-size: 12px; }
+  .event .time { color: var(--muted); font-size: 11px; }
+  .event .sum { color: var(--muted); font-size: 12px; margin-top: 3px; }
+  .event .io { font-size: 11px; color: var(--muted); margin-top: 4px; font-family: "Montserrat", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; white-space: pre-wrap; word-wrap: break-word; }
+  .event.running { border-color: var(--accent-hot); }
+  .event.error   { border-color: var(--err); border-width: 2px; }
+
+  .sched-item {
+    display: flex; justify-content: space-between;
+    padding: 6px 0; border-bottom: 1px dashed var(--line); font-size: 12px;
+  }
+  .sched-item:last-child { border-bottom: none; }
+  .sched-item .label { color: var(--fg); }
+  .sched-item .when  { color: var(--muted); }
+
+  /* Onboarding */
+  #onboarding {
+    display: none; position: absolute; inset: 0;
+    background: var(--bg); align-items: center; justify-content: center;
+    padding: 32px; z-index: 10;
+  }
+  #onboarding.visible { display: flex; }
+  #onboarding .card {
+    width: min(720px, 100%); border: 1px solid var(--line);
+    border-radius: 16px; padding: 24px 28px; background: var(--bubble-char);
+    position: relative; z-index: 1;
+  }
+  #onboarding canvas.bg {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    z-index: 0; pointer-events: none;
+  }
+  #onboarding .tabs { flex-wrap: nowrap; }
+  #onboarding .tab { white-space: nowrap; }
+  #onboarding h2 { margin: 0 0 4px; font-size: 18px; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--fg); }
+  #onboarding p.muted { color: var(--muted); margin: 0 0 20px; font-size: 13px; }
+  #onboarding label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  #onboarding input, #onboarding textarea { width: 100%; }
+  #onboarding .actions { margin-top: 20px; display: flex; justify-content: flex-end; gap: 8px; }
+  #onboarding .tabs { display: flex; gap: 4px; margin-bottom: 20px; border-bottom: 1px solid var(--line); }
+  #onboarding .tab {
+    padding: 8px 12px; cursor: pointer; font-size: 13px; color: var(--muted);
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+  }
+  #onboarding .tab.active { color: var(--fg); border-bottom-color: var(--accent-hot); }
+  #onboarding .pane { display: none; }
+  #onboarding .pane.active { display: block; }
+  #onboarding .status { font-size: 12px; color: var(--muted); margin-top: 12px; min-height: 16px; }
+  #onboarding .status.err { color: var(--err); }
+  #onboarding input[type="file"] {
+    font: inherit; color: var(--muted);
+    padding: 8px; border: 1px dashed var(--line); border-radius: 10px;
+    background: transparent; width: 100%;
+  }
+  #onboarding .participants {
+    border: 1px solid var(--line); border-radius: 10px;
+    max-height: 160px; overflow-y: auto; margin-top: 8px;
+  }
+  #onboarding .participants label {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 12px; margin: 0; cursor: pointer;
+    border-bottom: 1px solid var(--line); color: var(--fg); font-size: 13px;
+  }
+  #onboarding .participants label:last-child { border-bottom: none; }
+  #onboarding .participants label:hover { background: var(--bubble-user); }
+  #onboarding .participants input { width: auto; margin-right: 10px; }
+  #onboarding .participants .count { color: var(--muted); font-size: 11px; }
+</style>
+</head>
+<body>
+
+<main>
+  <header>
+    <div class="left">
+      <h1 id="charName">Soul Compiler</h1>
+      <span id="presencePill" class="pill" title="presence"><span class="dot"></span><span class="text">—</span></span>
+    </div>
+    <div class="right">
+      <span id="pendingPill" class="pill" style="display:none"><span class="dot"></span><span id="pendingText">—</span></span>
+      <button id="forceBtn" class="ghost small" style="display:none">force answer</button>
+      <button id="wakeBtn" class="ghost small" style="display:none">wake them up</button>
+      <div class="skip-wrap">
+        <button id="skipBtn" class="ghost small" title="debug: advance clock">⏭ skip</button>
+        <div id="skipMenu" class="skip-menu" style="display:none">
+          <button data-hours="1" class="ghost small">+1 h</button>
+          <button data-hours="3" class="ghost small">+3 h</button>
+          <button data-hours="8" class="ghost small">+8 h</button>
+          <button data-hours="24" class="ghost small">+1 day</button>
+        </div>
+      </div>
+      <span class="pill" id="modelPill"><span class="dot" style="background:transparent"></span><span id="modelLabel">local</span></span>
+      <button id="resetBtn" class="ghost small">reset</button>
+    </div>
+  </header>
+
+  <div id="log"></div>
+
+  <form id="compose">
+    <textarea id="input" placeholder="say something…"></textarea>
+    <button id="sendBtn" type="submit">send</button>
+  </form>
+</main>
+
+<aside>
+  <div class="tabs">
+    <div class="tab active" data-tab="memory">memory</div>
+    <div class="tab" data-tab="agents">agents</div>
+    <div class="tab" data-tab="presence">presence</div>
+  </div>
+  <div class="content">
+    <!-- Memory tab -->
+    <div class="pane active" data-pane="memory">
+      <h2>They know about you</h2>
+      <div class="kv"><span>name</span><span id="userName" class="empty">—</span></div>
+      <div class="kv"><span>traits</span><span id="userTraits">0</span></div>
+      <div class="kv"><span>inside jokes</span><span id="userJokes">0</span></div>
+      <div class="kv"><span>shared events</span><span id="userEvents">0</span></div>
+
+      <h2>Inside jokes</h2>
+      <div id="jokesList" class="empty">none yet</div>
+
+      <h2>What they remember about you</h2>
+      <div id="traitsList" class="empty">nothing yet</div>
+
+      <h2>Shared events</h2>
+      <div id="eventsList" class="empty">—</div>
+
+      <h2>Their concerns</h2>
+      <div id="concernsList" class="empty">—</div>
+
+      <h2>Preferences</h2>
+      <div id="prefsList" class="empty">—</div>
+
+      <h2>Recent topics</h2>
+      <div id="topicsList" class="empty">—</div>
+
+      <h2>Who they are</h2>
+      <pre id="selfJson" class="json">—</pre>
+    </div>
+
+    <!-- Agents tab -->
+    <div class="pane" data-pane="agents">
+      <div style="display:flex; justify-content: space-between; align-items: baseline">
+        <h2 style="margin-top:0">Recent agent activity</h2>
+        <span id="agentsRefreshed" class="empty">—</span>
+      </div>
+      <div id="activityList" class="empty">nothing yet</div>
+    </div>
+
+    <!-- Presence tab -->
+    <div class="pane" data-pane="presence">
+      <h2>Right now</h2>
+      <div class="kv"><span>state</span><span id="presState">—</span></div>
+      <div class="kv"><span>local time</span><span id="presNow">—</span></div>
+      <div id="presMetrics"></div>
+      <h2>What they're doing</h2>
+      <div id="presSituation" class="empty">—</div>
+      <h2>Today's rough schedule</h2>
+      <div id="scheduleList" class="empty">—</div>
+    </div>
+  </div>
+</aside>
+
+<!-- Onboarding overlay -->
+<div id="onboarding">
+  <canvas class="bg" aria-hidden="true"></canvas>
+  <div class="card">
+    <h2>Shape a character</h2>
+    <p class="muted">Three ways in. They keep learning about you as you talk.</p>
+
+    <div class="tabs">
+      <div class="tab active" data-tab="craft">Craft with AI</div>
+      <div class="tab" data-tab="manual">Describe manually</div>
+      <div class="tab" data-tab="whatsapp">From a WhatsApp chat</div>
+    </div>
+
+    <div class="pane active" data-pane="craft">
+      <form id="craftForm">
+        <label for="k-name">Name</label>
+        <input type="text" id="k-name" required placeholder="e.g. Noor" />
+        <label for="k-seed">One-line seed</label>
+        <textarea id="k-seed" rows="3" placeholder="a retired sailor who reads too much poetry and writes in lowercase"></textarea>
+        <div class="status" id="craftStatus"></div>
+        <div class="actions">
+          <button type="submit" id="craftBtn">let AI flesh them out</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="pane" data-pane="manual">
+      <form id="charForm">
+        <label for="c-name">Name</label>
+        <input type="text" id="c-name" required placeholder="e.g. Kai" />
+        <label for="c-character">Who are they?</label>
+        <textarea id="c-character" rows="2" placeholder="A retired sailor who reads too much poetry…"></textarea>
+        <label for="c-backstory">Backstory hint (optional)</label>
+        <textarea id="c-backstory" rows="2" placeholder="Grew up by the sea. Lost a brother young."></textarea>
+        <label for="c-style">Speech style</label>
+        <input type="text" id="c-style" placeholder="dry, slow, fond of metaphors" />
+        <div class="actions">
+          <button type="submit">meet them</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="pane" data-pane="whatsapp">
+      <form id="waUploadForm">
+        <label for="wa-file">Export a chat from WhatsApp (without media) and drop the .txt here.</label>
+        <input type="file" id="wa-file" accept=".txt,text/plain" required />
+        <div class="actions">
+          <button type="submit">read the chat</button>
+        </div>
+        <div class="status" id="waStatus"></div>
+      </form>
+      <form id="waBuildForm" style="display:none">
+        <label>Which participant should become the character?</label>
+        <div class="participants" id="waParticipants"></div>
+        <div class="status" id="waBuildStatus"></div>
+        <div class="actions">
+          <button type="button" class="ghost" id="waRestart">start over</button>
+          <button type="submit" id="waBuildBtn">build character from chat</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (sel) => document.querySelector(sel);
+const log = $('#log');
+
+// ---------- helpers ----------
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function fmtTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+}
+function tagList(node, items) {
+  if (!items || items.length === 0) {
+    node.className = 'empty'; node.textContent = node.dataset.empty || '—'; return;
+  }
+  node.className = '';
+  node.innerHTML = items.map(s => `<span class="tag">${escapeHtml(s)}</span>`).join('');
+}
+
+// ---------- chat bubbles ----------
+// Track the sender of the last bubble so consecutive messages from the same sender
+// don't repeat the name label — matches WhatsApp's stacking.
+let _lastBubbleRole = null;
+
+function addBubble(role, text, typing=false) {
+  const el = document.createElement('div');
+  el.className = `bubble ${role}` + (typing ? ' typing' : '');
+  const who = document.createElement('div');
+  who.className = 'who';
+  who.textContent = role === 'user' ? 'you' : ($('#charName').textContent.toLowerCase());
+  if (role === _lastBubbleRole) who.style.display = 'none';
+  const body = document.createElement('div');
+  body.className = 'body';
+  body.textContent = text;
+  el.appendChild(who);
+  el.appendChild(body);
+  log.appendChild(el);
+  log.scrollTop = log.scrollHeight;
+  _lastBubbleRole = role;
+  return {el, body, who};
+}
+
+// Render a possibly-multiline message as one bubble per line — like WhatsApp,
+// where every newline is "send" rather than a line break within one message.
+function addBubbles(role, text) {
+  const parts = text.split('\n').map(s => s.trimEnd()).filter(s => s.trim() !== '');
+  if (parts.length === 0) return addBubble(role, '');
+  let last = null;
+  for (const p of parts) last = addBubble(role, p);
+  return last;
+}
+function addBanner(html) {
+  const el = document.createElement('div');
+  el.className = 'system-banner';
+  el.innerHTML = html;
+  log.appendChild(el);
+  log.scrollTop = log.scrollHeight;
+  return el;
+}
+
+// ---------- presence pill ----------
+let _latestPersona = null;
+
+function awakeFace(persona) {
+  if (!persona || !persona.self_mem) return '🙂';
+  const sm = persona.self_mem;
+  const blob = `${sm.style || ''} ${sm.humor_style || ''} ${sm.character || ''}`.toLowerCase();
+  const has = (...kws) => kws.some(k => blob.includes(k));
+  if (has('deadpan', 'stoic', 'stern', 'serious', 'cold', 'reserved')) return '😐';
+  if (has('dry', 'sarcastic', 'sardonic', 'wry', 'ironic', 'cynic'))   return '🙃';
+  if (has('playful', 'mischiev', 'cheek', 'flirt', 'tease'))           return '😏';
+  if (has('effusive', 'outgoing', 'social', 'bubbly', 'lively', 'energetic', 'cheerful')) return '😄';
+  if (has('shy', 'quiet', 'introvert', 'soft', 'gentle', 'tender'))    return '😌';
+  if (has('curious', 'thoughtful', 'reflective', 'philosoph', 'pensive')) return '🤔';
+  if (has('warm', 'kind', 'sweet', 'caring', 'fond'))                  return '🙂';
+  return '🙂';
+}
+
+function stateEmoji(p) {
+  if (p.is_forced_awake)     return '😵‍💫';
+  if (p.state === 'sleeping') return '😴';
+  if (p.state === 'busy')     return '☕';
+  if (p.is_just_woken)        return '🥱';
+  return awakeFace(_latestPersona);
+}
+function stateLabel(p) {
+  if (!p) return '—';
+  if (p.is_forced_awake) return 'dragged awake';
+  if (p.state === 'sleeping') return 'asleep';
+  if (p.state === 'busy') return p.busy_label ? `busy · ${p.busy_label}` : 'busy';
+  if (p.is_just_woken) return 'just woke up';
+  if (p.is_late_night) return 'awake, late night';
+  return 'awake';
+}
+function renderPresencePill(p) {
+  const pill = $('#presencePill');
+  pill.classList.remove('sleeping', 'busy', 'forced');
+  if (p.is_forced_awake) pill.classList.add('forced');
+  else if (p.state === 'sleeping') pill.classList.add('sleeping');
+  else if (p.state === 'busy') pill.classList.add('busy');
+  pill.querySelector('.text').textContent = `${stateEmoji(p)} ${stateLabel(p)}`;
+  $('#wakeBtn').style.display = (p.state === 'sleeping' && !p.is_forced_awake) ? '' : 'none';
+}
+function fmtDuration(mins) {
+  if (mins == null || isNaN(mins)) return '—';
+  if (mins < 1) return '<1 min';
+  if (mins < 60) return Math.round(mins) + ' min';
+  const h = Math.floor(mins / 60), m = Math.round(mins % 60);
+  return m === 0 ? `${h} h` : `${h} h ${m} min`;
+}
+function kvRow(label, value) {
+  return `<div class="kv"><span>${escapeHtml(label)}</span><span>${escapeHtml(String(value))}</span></div>`;
+}
+function minutesBetween(fromIso, toIso) {
+  if (!fromIso || !toIso) return null;
+  return Math.max(0, (new Date(toIso) - new Date(fromIso)) / 60000);
+}
+
+function renderPresencePanel(data) {
+  $('#presState').textContent = stateLabel(data);
+  // Show the character's local time — ticked live by a 1s interval below.
+  $('#presNow').textContent   = serverNow().toLocaleString();
+
+  const sit = $('#presSituation');
+  if (data.situation) { sit.className = ''; sit.textContent = data.situation; }
+  else                { sit.className = 'empty'; sit.textContent = '—'; }
+
+  const rows = [];
+  const untilNext = minutesBetween(data.now, data.next_change);
+
+  if (data.state === 'sleeping') {
+    rows.push(kvRow('hours slept', (data.hours_slept || 0).toFixed(1) + ' h'));
+    if (untilNext != null) rows.push(kvRow('wakes in', fmtDuration(untilNext)));
+    if (data.today_wake_time) rows.push(kvRow('alarm', fmtTime(data.today_wake_time)));
+  } else if (data.is_forced_awake) {
+    rows.push(kvRow('slept only', (data.hours_slept || 0).toFixed(1) + ' h'));
+    if (untilNext != null) rows.push(kvRow('back to sleep in', fmtDuration(untilNext)));
+  } else if (data.state === 'busy') {
+    if (data.busy_label) rows.push(kvRow('busy with', data.busy_label));
+    if (untilNext != null) rows.push(kvRow('free in', fmtDuration(untilNext)));
+    rows.push(kvRow('awake for', fmtDuration(data.minutes_since_wake)));
+  } else {
+    rows.push(kvRow('awake for', fmtDuration(data.minutes_since_wake)));
+    if (untilNext != null) rows.push(kvRow('next change', 'in ' + fmtDuration(untilNext)));
+    if (data.today_sleep_start) rows.push(kvRow('bedtime', fmtTime(data.today_sleep_start)));
+  }
+  rows.push(kvRow('weekend', data.is_weekend ? 'yes' : 'no'));
+  rows.push(kvRow('late night', data.is_late_night ? 'yes' : 'no'));
+
+  if (data.pending) {
+    const mins = Math.max(0, (new Date(data.pending.scheduled_at) - new Date()) / 60000);
+    rows.push(kvRow('pending reply', `${data.pending.reason} · in ${fmtDuration(mins)}`));
+    if (data.pending.queued_count > 1) rows.push(kvRow('unread', data.pending.queued_count));
+  }
+
+  $('#presMetrics').innerHTML = rows.join('');
+
+  const sched = $('#scheduleList');
+  const items = data.schedule_today || [];
+  if (items.length === 0) { sched.className='empty'; sched.textContent='—'; return; }
+  sched.className = '';
+  sched.innerHTML = items.map(it => {
+    const label = it.kind === 'wake' ? 'wakes up'
+                : it.kind === 'bed'  ? 'goes to sleep'
+                : `busy · ${it.label}`;
+    const when = it.until ? `${fmtTime(it.at)}–${fmtTime(it.until)}` : fmtTime(it.at);
+    return `<div class="sched-item"><span class="label">${escapeHtml(label)}</span><span class="when">${when}</span></div>`;
+  }).join('');
+}
+
+// ---------- memory panel ----------
+function renderMemory(persona) {
+  _latestPersona = persona;
+  if (_lastPresenceData) renderPresencePill(_lastPresenceData);
+  $('#charName').textContent = persona.self_mem.name;
+  const u = persona.user_mem;
+  $('#userName').textContent = u.name || '—';
+  $('#userName').classList.toggle('empty', !u.name);
+  $('#userTraits').textContent = u.traits.length;
+  $('#userJokes').textContent = u.inside_jokes.length;
+  $('#userEvents').textContent = u.shared_events.length;
+
+  tagList($('#jokesList'),   u.inside_jokes);
+  tagList($('#traitsList'),  u.traits);
+  tagList($('#eventsList'),  u.shared_events.slice(-8));
+  tagList($('#concernsList'),u.known_concerns);
+  tagList($('#topicsList'),  (u.last_topics || []).slice(-5));
+
+  const prefs = $('#prefsList');
+  const entries = Object.entries(u.preferences || {});
+  if (entries.length === 0) { prefs.className='empty'; prefs.textContent='—'; }
+  else {
+    prefs.className='';
+    prefs.innerHTML = entries.map(([k,v]) => `<span class="tag">${escapeHtml(k)}: ${escapeHtml(v)}</span>`).join('');
+  }
+
+  const s = persona.self_mem;
+  $('#selfJson').textContent = JSON.stringify({
+    character: s.character, style: s.style, humor_style: s.humor_style,
+    vocabulary: s.vocabulary, speech_patterns: s.speech_patterns,
+    interests: s.interests, dislikes: s.dislikes, backstory: s.backstory,
+    mode: s.mode,
+  }, null, 2);
+}
+
+// ---------- activity panel ----------
+function renderActivity(events) {
+  const list = $('#activityList');
+  if (!events || events.length === 0) {
+    list.className = 'empty'; list.textContent = 'nothing yet'; return;
+  }
+  list.className = '';
+  list.innerHTML = events.map(e => {
+    const dur = e.duration_ms ? `${e.duration_ms} ms` : 'running…';
+    const stateCls = e.status === 'running' ? 'running' : (e.status === 'error' ? 'error' : '');
+    return `<div class="event ${stateCls}">
+      <div class="head">
+        <span class="name">${escapeHtml(e.agent)}</span>
+        <span class="time">${new Date(e.started_at).toLocaleTimeString()} · ${dur}</span>
+      </div>
+      <div class="sum">${escapeHtml(e.summary || '')}</div>
+      ${e.input_summary  ? `<div class="io">in: ${escapeHtml(e.input_summary)}</div>`  : ''}
+      ${e.output_summary ? `<div class="io">out: ${escapeHtml(e.output_summary)}</div>` : ''}
+    </div>`;
+  }).join('');
+  $('#agentsRefreshed').textContent = 'updated ' + new Date().toLocaleTimeString();
+}
+
+// ---------- backend calls ----------
+async function refreshPersona() {
+  const r = await fetch('/api/persona');
+  if (r.ok) renderMemory(await r.json());
+}
+let _lastPresenceData = null;
+let _knownHistoryLen = 0;       // how many turns the UI has rendered (incl. locally-sent ones)
+let _streamingNow = false;      // paused while we're actively streaming a reply
+
+async function refreshPresence() {
+  const r = await fetch('/api/presence');
+  if (!r.ok) return;
+  const d = await r.json();
+  if (d.state === 'no_character') return;
+  if (d.now) setServerNow(d.now);
+  _lastPresenceData = d;
+  renderPresencePill(d);
+  renderPresencePanel(d);
+
+  // The character may have texted first in the background — detect history growth.
+  if (typeof d.history_length === 'number'
+      && d.history_length > _knownHistoryLen
+      && !_streamingNow) {
+    await pickUpNewTurns(d.history_length);
+  }
+  if (d.pending && !pendingState) {
+    pendingState = {
+      scheduled_at: d.pending.scheduled_at,
+      reason: d.pending.reason,
+      queued_count: d.pending.queued_count || 1,
+      bubble: null,
+    };
+    markLastUserBubblePending(pendingState.scheduled_at);
+    startPendingTicker();
+  } else if (d.pending && pendingState) {
+    // Server may have rescheduled (re_queued). Keep local in sync.
+    pendingState.scheduled_at = d.pending.scheduled_at;
+    pendingState.reason = d.pending.reason;
+    pendingState.queued_count = d.pending.queued_count || pendingState.queued_count;
+    updatePendingTail();
+  } else if (!d.pending && pendingState) {
+    clearPending();
+  }
+}
+async function refreshActivity() {
+  const r = await fetch('/api/activity');
+  if (!r.ok) return;
+  const d = await r.json();
+  renderActivity(d.events);
+}
+async function refreshHistory() {
+  const r = await fetch('/api/history');
+  if (!r.ok) return;
+  const {history} = await r.json();
+  for (const t of history) addBubbles(t.role, cleanChunk(t.content));
+  _knownHistoryLen = history.length;
+}
+
+// A proactive message landed server-side. Fetch new turns and render the ones we haven't shown.
+async function pickUpNewTurns(expectedLen) {
+  const r = await fetch('/api/history');
+  if (!r.ok) return;
+  const {history} = await r.json();
+  if (history.length <= _knownHistoryLen) return;
+  for (let i = _knownHistoryLen; i < history.length; i++) {
+    const t = history[i];
+    // Only assistant turns can arrive unsolicited; user turns we always sent ourselves.
+    if (t.role === 'assistant') {
+      addBubbles('assistant', cleanChunk(t.content));
+    }
+  }
+  _knownHistoryLen = history.length;
+  await Promise.all([refreshPersona(), refreshActivity()]);
+}
+
+// ---------- aside tabs ----------
+document.querySelectorAll('aside .tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    const key = tab.dataset.tab;
+    document.querySelectorAll('aside .tab').forEach(t => t.classList.toggle('active', t === tab));
+    document.querySelectorAll('aside .pane').forEach(p => p.classList.toggle('active', p.dataset.pane === key));
+  });
+});
+
+// ---------- onboarding ----------
+document.querySelectorAll('#onboarding .tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    const key = tab.dataset.tab;
+    document.querySelectorAll('#onboarding .tab').forEach(t => t.classList.toggle('active', t === tab));
+    document.querySelectorAll('#onboarding .pane').forEach(p => p.classList.toggle('active', p.dataset.pane === key));
+  });
+});
+
+$('#charForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const body = {
+    name: $('#c-name').value, character: $('#c-character').value,
+    backstory: $('#c-backstory').value, style: $('#c-style').value,
+  };
+  const r = await fetch('/api/character', {
+    method: 'POST', headers: {'content-type':'application/json'},
+    body: JSON.stringify(body)
+  });
+  if (!r.ok) { alert('failed'); return; }
+  $('#onboarding').classList.remove('visible');
+  await Promise.all([refreshPersona(), refreshPresence(), refreshActivity()]);
+});
+
+$('#craftForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const btn = $('#craftBtn'); const status = $('#craftStatus');
+  status.className = 'status';
+  status.textContent = 'Asking Gemma to design them… (first call loads the model, ~30s)';
+  btn.disabled = true;
+  try {
+    const r = await fetch('/api/character/craft', {
+      method: 'POST', headers: {'content-type':'application/json'},
+      body: JSON.stringify({name: $('#k-name').value, seed: $('#k-seed').value})
+    });
+    if (!r.ok) throw new Error((await r.text()) || 'failed');
+    $('#onboarding').classList.remove('visible');
+    status.textContent = '';
+    await Promise.all([refreshPersona(), refreshPresence(), refreshActivity()]);
+  } catch (e) { status.className = 'status err'; status.textContent = 'Failed: ' + e.message; }
+  finally { btn.disabled = false; }
+});
+
+$('#waUploadForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const file = $('#wa-file').files[0];
+  if (!file) return;
+  const status = $('#waStatus');
+  status.className = 'status'; status.textContent = 'Parsing chat…';
+  const fd = new FormData(); fd.append('file', file);
+  const r = await fetch('/api/character/whatsapp/upload', {method:'POST', body: fd});
+  if (!r.ok) { status.className = 'status err'; status.textContent = 'Failed: ' + (await r.text()); return; }
+  const info = await r.json();
+  status.textContent = `${info.total_messages} messages · ${info.start || '?'} → ${info.end || '?'}`;
+  const list = $('#waParticipants'); list.innerHTML = '';
+  info.participants.forEach((p, i) => {
+    const id = 'wa-p-' + i;
+    list.insertAdjacentHTML('beforeend', `
+      <label for="${id}"><span><input type="radio" name="wa-target" id="${id}" value="${escapeHtml(p.name)}" ${i===0?'checked':''}/>${escapeHtml(p.name)}</span>
+      <span class="count">${p.messages} msgs</span></label>`);
+  });
+  $('#waBuildForm').style.display = '';
+});
+$('#waRestart').addEventListener('click', () => {
+  $('#waBuildForm').style.display = 'none';
+  $('#wa-file').value = ''; $('#waStatus').textContent = '';
+});
+$('#waBuildForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const target = document.querySelector('input[name="wa-target"]:checked');
+  if (!target) return;
+  const btn = $('#waBuildBtn'); const status = $('#waBuildStatus');
+  status.className = 'status';
+  status.textContent = 'Reading the chat and building a character… 30-90s.';
+  btn.disabled = true;
+  try {
+    const r = await fetch('/api/character/whatsapp/build', {
+      method:'POST', headers:{'content-type':'application/json'},
+      body: JSON.stringify({target: target.value})
+    });
+    if (!r.ok) throw new Error((await r.text()) || 'failed');
+    $('#onboarding').classList.remove('visible');
+    status.textContent = '';
+    await Promise.all([refreshPersona(), refreshPresence(), refreshActivity()]);
+  } catch (e) { status.className = 'status err'; status.textContent = 'Failed: ' + e.message; }
+  finally { btn.disabled = false; }
+});
+
+$('#resetBtn').addEventListener('click', async () => {
+  if (!confirm('Erase this character and all memories?')) return;
+  await fetch('/api/reset', {method: 'POST'});
+  log.innerHTML = ''; $('#charName').textContent = 'Soul Compiler';
+  $('#onboarding').classList.add('visible');
+  await Promise.all([refreshPersona().catch(()=>{}), refreshPresence(), refreshActivity()]);
+});
+
+$('#wakeBtn').addEventListener('click', async () => {
+  const r = await fetch('/api/wake', {method:'POST'});
+  if (!r.ok) return;
+  const snap = await r.json();
+  renderPresencePill(snap);
+  await refreshPresence();
+  updatePendingTail();
+  // Waking them up means any message queued-for-sleep gets answered right away;
+  // the server already rescheduled it to now.
+  if (pendingState) await attemptDrain();
+  $('#input').focus();
+});
+
+$('#forceBtn').addEventListener('click', async () => {
+  await fetch('/api/force', {method:'POST'});
+  await attemptDrain();
+});
+
+// --- time skip (debug) ---
+$('#skipBtn').addEventListener('click', (ev) => {
+  ev.stopPropagation();
+  const m = $('#skipMenu');
+  m.style.display = m.style.display === 'none' ? 'flex' : 'none';
+});
+document.addEventListener('click', (ev) => {
+  if (!ev.target.closest('.skip-wrap')) $('#skipMenu').style.display = 'none';
+});
+$('#skipMenu').querySelectorAll('button').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const hours = parseFloat(btn.dataset.hours);
+    await fetch('/api/skip', {
+      method: 'POST', headers: {'content-type':'application/json'},
+      body: JSON.stringify({hours})
+    });
+    $('#skipMenu').style.display = 'none';
+    await refreshPresence();  // updates serverNow()
+    updatePendingTail();      // refresh countdown immediately
+    // Only drain if the new server time has actually passed the ETA.
+    if (pendingState && serverNow() >= new Date(pendingState.scheduled_at)) {
+      await attemptDrain();
+    }
+    // A skip may have spawned a proactive "text first" thread on the server.
+    // Re-poll after a short delay so the new message shows up promptly
+    // instead of waiting for the regular 15s presence interval.
+    setTimeout(() => refreshPresence(), 3500);
+  });
+});
+
+// ---------- streamed chat ----------
+// Strip any stray markdown emphasis the model slipped past the prompt.
+function cleanChunk(s) { return s.replace(/\*/g, '').replace(/__/g, ''); }
+
+// ---------- unified SSE handler ----------
+// Returns {kind: 'replied' | 'queued' | 'nothing'} after the stream ends.
+async function readSSEStream(url, bodyObj, onEvent) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {'content-type':'application/json'},
+    body: bodyObj ? JSON.stringify(bodyObj) : undefined,
+  });
+  if (!res.ok || !res.body) { onEvent({event:'error'}); return; }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  while (true) {
+    const {value, done} = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, {stream: true});
+    const events = buf.split('\n\n');
+    buf = events.pop();
+    for (const raw of events) {
+      const lines = raw.split('\n');
+      let event = 'message'; let data = '';
+      for (const line of lines) {
+        if (line.startsWith('event:')) event = line.slice(6).trim();
+        else if (line.startsWith('data:')) data += line.slice(5).trim();
+      }
+      if (!data) continue;
+      let payload;
+      try { payload = JSON.parse(data); } catch { continue; }
+      onEvent({event, payload});
+    }
+  }
+}
+
+// ---------- server clock sync ----------
+// Server can have a _time_offset (from /api/skip). We learn its current "now" every
+// time we hit /api/presence; all countdowns are computed against serverNow(), not
+// the browser clock — otherwise a skip would make the UI show stale time left.
+let _serverOffsetMs = 0;
+let _offsetLearnedAt = 0;
+function setServerNow(isoString) {
+  _serverOffsetMs = new Date(isoString).getTime() - Date.now();
+  _offsetLearnedAt = Date.now();
+}
+function serverNow() {
+  return new Date(Date.now() + _serverOffsetMs);
+}
+
+// ---------- pending-reply state ----------
+let pendingState = null;    // {scheduled_at, reason, queued_count, bubble?}
+let pendingTicker = null;
+
+function markLastUserBubblePending(scheduled_at) {
+  // Attach a small "delivered · reply in X" tail to the most recent user bubble.
+  const userBubbles = log.querySelectorAll('.bubble.user');
+  if (userBubbles.length === 0) return;
+  const last = userBubbles[userBubbles.length - 1];
+  let tail = last.querySelector('.pending-tail');
+  if (!tail) {
+    tail = document.createElement('div');
+    tail.className = 'pending-tail';
+    last.appendChild(tail);
+  }
+  pendingState.bubble = tail;
+  updatePendingTail();
+}
+function updatePendingTail() {
+  if (!pendingState) return;
+  const remaining = new Date(pendingState.scheduled_at) - serverNow();
+  const mins = Math.max(0, Math.round(remaining / 60000));
+  let text;
+  if (remaining <= 0) {
+    text = 'coming back to this…';
+  } else if (pendingState.reason === 'sleeping') {
+    text = `delivered · they're asleep · replies in ${fmtDuration(mins)}`;
+  } else if (pendingState.reason === 'busy') {
+    text = `delivered · they're busy · replies in ${fmtDuration(mins)}`;
+  } else if (pendingState.reason === 'engaged_pause') {
+    text = `replying in ${fmtDuration(mins)} (something came up)`;
+  } else {
+    text = `replying in ${fmtDuration(mins)}`;
+  }
+  if (pendingState.queued_count > 1) text += ` · ${pendingState.queued_count} unread`;
+  if (pendingState.bubble) pendingState.bubble.textContent = text;
+  renderPendingPill(text);
+}
+function renderPendingPill(text) {
+  const pill = $('#pendingPill');
+  if (!pendingState) { pill.style.display = 'none'; return; }
+  pill.style.display = '';
+  pill.classList.toggle('pending', true);
+  $('#pendingText').textContent = text;
+}
+function clearPending() {
+  pendingState = null;
+  if (pendingTicker) { clearInterval(pendingTicker); pendingTicker = null; }
+  document.querySelectorAll('.pending-tail').forEach(el => el.remove());
+  $('#pendingPill').style.display = 'none';
+  $('#forceBtn').style.display = 'none';
+}
+function startPendingTicker() {
+  if (pendingTicker) clearInterval(pendingTicker);
+  updatePendingTail();
+  $('#forceBtn').style.display = '';
+  pendingTicker = setInterval(async () => {
+    if (!pendingState) return;
+    updatePendingTail();
+    if (serverNow() >= new Date(pendingState.scheduled_at)) {
+      await attemptDrain();
+    }
+  }, 1500);
+}
+
+// ---------- streaming reply into bubbles ----------
+// Lazy streamer: the typing bubble is created on demand (first `thinking` event or
+// first chunk), so a `queued` response doesn't leave a flashing bubble behind.
+function makeReplyStreamer() {
+  let typingBubble = null;
+  let currentBubble = null;
+  let streamed = false;
+
+  // Sticky-bottom: only auto-scroll if the reader was already near the bottom.
+  function nearBottom() {
+    return log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  }
+
+  function ensureTyping() {
+    if (typingBubble) return;
+    const stick = nearBottom();
+    typingBubble = addBubble('assistant', '', true);
+    currentBubble = typingBubble;
+    if (stick) log.scrollTop = log.scrollHeight;
+  }
+
+  function writeChunk(raw) {
+    ensureTyping();
+    const stick = nearBottom();
+    const chunk = cleanChunk(raw);
+    const parts = chunk.split('\n');
+    for (let i = 0; i < parts.length; i++) {
+      if (i > 0 && streamed && currentBubble.body.textContent.trim() !== '') {
+        currentBubble = addBubble('assistant', '', false);
+      }
+      const piece = parts[i];
+      if (!piece) continue;
+      if (!streamed && piece.trim() === '') continue;
+      if (!streamed) {
+        typingBubble.el.classList.remove('typing');
+        typingBubble.body.textContent = '';
+        streamed = true;
+      }
+      currentBubble.body.textContent += piece;
+    }
+    if (stick) log.scrollTop = log.scrollHeight;
+  }
+
+  function finalize() {
+    if (!typingBubble) return;                   // never created — nothing to clean
+    if (streamed && currentBubble !== typingBubble
+        && currentBubble.body.textContent.trim() === '') {
+      currentBubble.el.remove();
+    }
+    if (!streamed) {
+      typingBubble.el.classList.remove('typing');
+      typingBubble.body.textContent = '[no reply]';
+    }
+  }
+
+  return {ensureTyping, writeChunk, finalize, hasBubble: () => typingBubble !== null};
+}
+
+async function attemptDrain() {
+  const streamer = makeReplyStreamer();
+  _streamingNow = true;
+  let replied = false;
+  await readSSEStream('/api/drain', null, async ({event, payload}) => {
+    if (event === 'idle' || event === 'not_ready') return;
+    if (event === 're_queued') {
+      pendingState = {
+        scheduled_at: payload.scheduled_at,
+        reason: payload.reason,
+        queued_count: pendingState ? pendingState.queued_count : 1,
+        bubble: pendingState ? pendingState.bubble : null,
+      };
+      updatePendingTail();
+      return;
+    }
+    if (event === 'thinking') {
+      // First real signal the reply is coming — now we create the typing bubble and
+      // clear the pending indicator so it doesn't keep mutating during the stream.
+      streamer.ensureTyping();
+      clearPending();
+      if (payload.presence) renderPresencePill(payload.presence);
+      return;
+    }
+    if (event === 'extracting') return;
+    if (event === 'done') {
+      replied = true;
+      if (payload.presence) renderPresencePill(payload.presence);
+      await Promise.all([refreshPersona(), refreshActivity(), refreshPresence()]);
+      return;
+    }
+    if (payload && payload.chunk !== undefined) {
+      replied = true;
+      if (pendingState) clearPending();     // defensive — first chunk always wins
+      streamer.writeChunk(payload.chunk);
+    }
+  });
+  _streamingNow = false;
+  if (replied) {
+    streamer.finalize();
+    _knownHistoryLen += 1;   // assistant turn just got persisted server-side
+  }
+}
+
+async function sendMessage(text) {
+  addBubbles('user', text);
+  _knownHistoryLen += 1;   // the server will add this user turn
+  $('#sendBtn').disabled = true;
+  _streamingNow = true;
+
+  const streamer = makeReplyStreamer();   // lazy — no bubble until a real reply starts
+  let gotReply = false;
+  let wasQueued = false;
+
+  await readSSEStream('/api/chat', {message: text}, async ({event, payload}) => {
+    if (event === 'queued') {
+      wasQueued = true;
+      pendingState = {
+        scheduled_at: payload.scheduled_at,
+        reason: payload.reason,
+        queued_count: payload.queued_count || 1,
+        bubble: null,
+      };
+      if (payload.presence) renderPresencePill(payload.presence);
+      return;
+    }
+    if (event === 'thinking') {
+      streamer.ensureTyping();             // reply is coming — show the typing bubble now
+      if (payload.presence) renderPresencePill(payload.presence);
+      return;
+    }
+    if (event === 'extracting') return;
+    if (event === 'done') {
+      gotReply = true;
+      if (payload.presence) renderPresencePill(payload.presence);
+      await Promise.all([refreshPersona(), refreshActivity(), refreshPresence()]);
+      return;
+    }
+    if (payload && payload.chunk !== undefined) {
+      gotReply = true;
+      streamer.writeChunk(payload.chunk);
+    }
+  });
+
+  $('#sendBtn').disabled = false;
+  $('#input').focus();
+  _streamingNow = false;
+
+  if (gotReply) {
+    streamer.finalize();
+    clearPending();
+    _knownHistoryLen += 1;   // account for the assistant turn the server just added
+  } else if (wasQueued) {
+    markLastUserBubblePending(pendingState.scheduled_at);
+    startPendingTicker();
+  }
+}
+
+$('#compose').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const text = $('#input').value.trim();
+  if (!text) return;
+  $('#input').value = '';
+  sendMessage(text);
+});
+$('#input').addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); $('#compose').requestSubmit(); }
+});
+// Auto-grow the textarea with content, bounded by CSS max-height.
+function autogrow() {
+  const el = $('#input');
+  el.style.height = '40px';
+  el.style.height = Math.min(140, el.scrollHeight) + 'px';
+}
+$('#input').addEventListener('input', autogrow);
+// Reset the textarea height after submit.
+$('#compose').addEventListener('submit', () => setTimeout(autogrow, 0));
+
+// ---------- boot + pollers ----------
+async function boot() {
+  const status = await (await fetch('/api/status')).json();
+  $('#modelLabel').textContent = status.model.split('/').pop();
+  if (!status.has_character) { $('#onboarding').classList.add('visible'); return; }
+  await Promise.all([refreshPersona(), refreshHistory(), refreshPresence(), refreshActivity()]);
+}
+boot();
+
+setInterval(refreshActivity, 1500);
+setInterval(refreshPresence, 15000);
+// Live tick of the character's internal clock — no server hit, just redrawing
+// the local-time row against serverNow() once a second.
+setInterval(() => {
+  if (_offsetLearnedAt > 0) {
+    const el = $('#presNow');
+    if (el) el.textContent = serverNow().toLocaleString();
+  }
+}, 1000);
+
+// ---------- onboarding background dot grid ----------
+(function setupOnboardingDots() {
+  const ob = document.getElementById('onboarding');
+  if (!ob) return;
+  const canvas = ob.querySelector('canvas.bg');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  const SPACING   = 26;    // px between dots in the grid
+  const RADIUS    = 0.7;   // dot radius (very fine)
+  const INFLUENCE = 130;   // px around cursor where displacement happens
+  const STRENGTH  = 0.55;  // max pull factor
+  const EASE      = 0.18;  // how fast points chase their target each frame
+
+  let w = 0, h = 0;
+  let dots = [];
+  const mouse = { x: -9999, y: -9999, active: false };
+  let rafId = null;
+
+  function resize() {
+    const rect = ob.getBoundingClientRect();
+    w = rect.width; h = rect.height;
+    canvas.width  = Math.max(1, Math.floor(w * dpr));
+    canvas.height = Math.max(1, Math.floor(h * dpr));
+    canvas.style.width  = w + 'px';
+    canvas.style.height = h + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function buildGrid() {
+    dots = [];
+    const cols = Math.ceil(w / SPACING) + 1;
+    const rows = Math.ceil(h / SPACING) + 1;
+    // Center the grid so margins look even on both sides.
+    const offX = (w - (cols - 1) * SPACING) / 2;
+    const offY = (h - (rows - 1) * SPACING) / 2;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const ox = offX + c * SPACING;
+        const oy = offY + r * SPACING;
+        dots.push({ ox, oy, x: ox, y: oy });
+      }
+    }
+  }
+
+  function tick() {
+    ctx.clearRect(0, 0, w, h);
+    const mx = mouse.x, my = mouse.y, active = mouse.active;
+    const r2 = INFLUENCE * INFLUENCE;
+    for (const d of dots) {
+      let tx = d.ox, ty = d.oy;
+      if (active) {
+        const dx = mx - d.ox;
+        const dy = my - d.oy;
+        const dist2 = dx * dx + dy * dy;
+        if (dist2 < r2) {
+          // smooth quadratic falloff: full near cursor, zero at radius edge
+          const t = 1 - Math.sqrt(dist2) / INFLUENCE;
+          const f = t * t * STRENGTH;
+          tx = d.ox + dx * f;
+          ty = d.oy + dy * f;
+        }
+      }
+      d.x += (tx - d.x) * EASE;
+      d.y += (ty - d.y) * EASE;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, RADIUS, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function start() {
+    if (rafId) return;
+    resize();
+    buildGrid();
+    ctx.fillStyle = 'rgba(5, 7, 13, 0.32)';
+    rafId = requestAnimationFrame(tick);
+  }
+  function stop() {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+    ctx.clearRect(0, 0, w, h);
+  }
+
+  ob.addEventListener('mousemove', (e) => {
+    const rect = ob.getBoundingClientRect();
+    mouse.x = e.clientX - rect.left;
+    mouse.y = e.clientY - rect.top;
+    mouse.active = true;
+  });
+  ob.addEventListener('mouseleave', () => { mouse.active = false; });
+
+  let resizeT = null;
+  window.addEventListener('resize', () => {
+    if (!rafId) return;
+    clearTimeout(resizeT);
+    resizeT = setTimeout(() => { resize(); buildGrid(); }, 120);
+  });
+
+  const mo = new MutationObserver(() => {
+    if (ob.classList.contains('visible')) start(); else stop();
+  });
+  mo.observe(ob, { attributes: true, attributeFilter: ['class'] });
+  if (ob.classList.contains('visible')) start();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,332 @@
+
+<div id="uml" style="overflow-x:auto;padding:1rem 0"></div>
+<script type="module">
+import mermaid from 'https://esm.sh/mermaid@11/dist/mermaid.esm.min.mjs';
+const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+await document.fonts.ready;
+mermaid.initialize({
+  startOnLoad: false,
+  theme: 'base',
+  fontFamily: '"Anthropic Sans", sans-serif',
+  themeVariables: {
+    darkMode: dark,
+    fontSize: '11px',
+    fontFamily: '"Anthropic Sans", sans-serif',
+    lineColor: dark ? '#9c9a92' : '#73726c',
+    textColor: dark ? '#c2c0b6' : '#3d3d3a',
+    classText: dark ? '#c2c0b6' : '#3d3d3a',
+    background: 'transparent',
+    mainBkg: dark ? '#2c2c2a' : '#f1efe8',
+    nodeBorder: dark ? '#5f5e5a' : '#888780',
+    primaryColor: dark ? '#2c2c2a' : '#f1efe8',
+    primaryBorderColor: dark ? '#5f5e5a' : '#888780',
+    primaryTextColor: dark ? '#c2c0b6' : '#3d3d3a',
+  }
+});
+
+const diagram = `
+classDiagram
+  direction TB
+
+  %% ───────── ENUMS ─────────
+  class LLMBackend {
+    <<enumeration>>
+    GEMINI
+    DEEPSEEK
+    GEMMA_MLX
+  }
+  class PersonaMode {
+    <<enumeration>>
+    CRAFTED
+    MIRRORED
+  }
+  class PresenceState {
+    <<enumeration>>
+    AWAKE
+    SLEEPING
+    BUSY
+  }
+
+  %% ───────── LLM LAYER ─────────
+  class LLMAdapter {
+    <<Protocol>>
+    +backend : LLMBackend
+    +complete(system, messages, max_tokens) str
+    +stream(system, messages, max_tokens) Iterator~str~
+  }
+  class GemmaMLXAdapter {
+    -_model_name : str
+    -_model
+    -_tokenizer
+    +backend : LLMBackend
+    -_ensure_loaded()
+    -_build_prompt(system, messages) str
+    +complete(system, messages, max_tokens) str
+    +stream(system, messages, max_tokens) Iterator~str~
+  }
+
+  %% ───────── MEMORY ─────────
+  class Turn {
+    <<dataclass>>
+    +role : str
+    +content : str
+    +timestamp : datetime
+  }
+  class ConversationMemory {
+    <<pydantic>>
+    +id : UUID
+    +persona_id : UUID
+    +history : list~Turn~
+    +history_summary : str
+    +max_turns : int
+    +add_turn(turn)
+    +needs_compression() bool
+    +apply_compression(summary)
+    +to_messages() list~dict~
+  }
+  class KeyDate {
+    <<pydantic>>
+    +label : str
+    +date : date
+    +recurs_yearly : bool
+  }
+  class SelfMemory {
+    <<pydantic>>
+    +name : str
+    +character : str
+    +style : str
+    +humor_style : str
+    +vocabulary : list~str~
+    +speech_patterns : list~str~
+    +interests : list~str~
+    +dislikes : list~str~
+    +backstory : str
+    +mode : PersonaMode
+    +to_prompt_fragment() str
+    +apply_delta(delta)
+  }
+  class UserMemory {
+    <<pydantic>>
+    +name : str
+    +traits : list~str~
+    +key_dates : list~KeyDate~
+    +shared_events : list~str~
+    +known_concerns : list~str~
+    +preferences : dict~str_str~
+    +inside_jokes : list~str~
+    +last_topics : list~str~
+    +is_empty() bool
+    +to_prompt_fragment() str
+    +apply_delta(delta)
+  }
+  class PersonaMemory {
+    <<pydantic>>
+    +id : UUID
+    +self_mem : SelfMemory
+    +user_mem : UserMemory
+    +mode : PersonaMode
+    +completeness : float
+    +last_updated : datetime
+    +apply_self_delta(delta)
+    +apply_user_delta(delta)
+    +to_prompt_fragment() str
+  }
+  class ChatLine {
+    <<pydantic>>
+    +sender : str
+    +content : str
+    +timestamp : datetime
+  }
+  class ParsedChat {
+    <<pydantic>>
+    +participants : list~str~
+    +lines : list~ChatLine~
+    +start : date
+    +end : date
+    +counts() dict
+  }
+
+  %% ───────── CONTEXT ─────────
+  class ContextBuilder {
+    +persona : PersonaMemory
+    +conversation : ConversationMemory
+    +build_system_prompt(presence, focus_message) str
+    +build_memory_extraction_prompt(user_turn, assistant_turn) str
+    +build_compression_prompt(turns) str
+  }
+
+  %% ───────── AGENTS ─────────
+  class BaseAgent {
+    <<abstract>>
+    #_llm : LLMAdapter
+    #_activity : ActivityLog
+    +system_prompt()* str
+    #_call(messages, system, max_tokens) str
+  }
+  class ConversationAgent {
+    -_ctx : ContextBuilder
+    +add_user(message)
+    +stream_reply(presence, focus_message, max_tokens) Iterator~str~
+    +stream(message, presence, max_tokens) Iterator~str~
+  }
+  class MemoryAgent {
+    +run(user_turn, assistant_turn, ctx, persona) dict
+  }
+  class CraftingAgent {
+    +run(name, seed) SelfMemory
+  }
+  class ExtractionAgent {
+    -_pick_counterpart(parsed, target, hint) str
+    -_sample_transcript(lines, budget) str
+    +run(parsed, target, user_name_hint) PersonaMemory
+  }
+
+  %% ───────── CORE / SCHEDULING ─────────
+  class PresenceSnapshot {
+    <<dataclass>>
+    +state : PresenceState
+    +now : datetime
+    +next_change : datetime
+    +busy_label : str
+    +is_just_woken : bool
+    +is_forced_awake : bool
+    +minutes_since_wake : int
+    +hours_slept : float
+    +today_sleep_start : datetime
+    +today_wake_time : datetime
+    +is_late_night : bool
+    +is_weekend : bool
+    +to_prompt_fragment() str
+    +to_dict() dict
+  }
+  class PresenceEngine {
+    -_persona_id : str
+    -_seed(day, salt) int
+    -_sleep_window(day) tuple
+    -_busy_blocks(day, wake, bed) list
+    +snapshot(now, forced_wake_until) PresenceSnapshot
+    +schedule_for(day) list
+  }
+  class AgentEvent {
+    <<dataclass>>
+    +id : str
+    +agent : str
+    +started_at : datetime
+    +ended_at : datetime
+    +duration_ms : int
+    +status : str
+    +summary : str
+    +input_summary : str
+    +output_summary : str
+    +metadata : dict
+  }
+  class ActivityLog {
+    -_events : deque~AgentEvent~
+    +start(agent, summary, input_summary) AgentEvent
+    +finish(event, output_summary, status)
+    +snapshot() list~dict~
+  }
+  class PendingReply {
+    <<dataclass>>
+    +scheduled_at : datetime
+    +reason : str
+    +force_requested : bool
+    +queued_count : int
+    +is_ready(now) bool
+  }
+  class Platform {
+    -_persona : PersonaMemory
+    -_conversation : ConversationMemory
+    -_ctx : ContextBuilder
+    -_storage : SessionStorage
+    -_activity : ActivityLog
+    -_presence : PresenceEngine
+    -_forced_wake_until : datetime
+    -_time_offset : timedelta
+    -_pending : PendingReply
+    -_last_assistant_reply_at : datetime
+    -_conv_agent : ConversationAgent
+    -_memory_agent : MemoryAgent
+    -_now() datetime
+    +skip_time(hours) datetime
+    +presence_snapshot() PresenceSnapshot
+    +schedule_today() list
+    +force_wake() PresenceSnapshot
+    +force_answer() bool
+    -_compute_reply_schedule(snap) tuple
+    +stream_turn(message) Iterator~dict~
+    +drain_stream() Iterator~dict~
+    -_drain_inner(snap) Iterator~dict~
+    -_persist()
+  }
+
+  %% ───────── STORAGE / UTILS ─────────
+  class SessionStorage {
+    +root : Path
+    +save_persona(persona)
+    +load_persona() PersonaMemory
+    +save_conversation(convo)
+    +load_conversation(persona_id) ConversationMemory
+    +wipe()
+  }
+  class WhatsAppParser {
+    <<utility>>
+    +parse(path) ParsedChat
+    +parse_text(text) ParsedChat
+  }
+
+  %% ───────── RELATIONS ─────────
+  LLMAdapter <|.. GemmaMLXAdapter : realizes
+
+  BaseAgent <|-- ConversationAgent
+  BaseAgent <|-- MemoryAgent
+  BaseAgent <|-- CraftingAgent
+  BaseAgent <|-- ExtractionAgent
+
+  SelfMemory --> PersonaMode
+  PersonaMemory --> PersonaMode
+  PersonaMemory *-- SelfMemory
+  PersonaMemory *-- UserMemory
+  UserMemory o-- KeyDate
+  ConversationMemory *-- Turn
+  ParsedChat *-- ChatLine
+
+  ContextBuilder o-- PersonaMemory
+  ContextBuilder o-- ConversationMemory
+
+  ConversationAgent --> ContextBuilder
+  ConversationAgent ..> PresenceSnapshot : reads
+  MemoryAgent ..> ContextBuilder : builds prompt
+  MemoryAgent ..> PersonaMemory : mutates
+  CraftingAgent ..> SelfMemory : creates
+  ExtractionAgent ..> ParsedChat : reads
+  ExtractionAgent ..> PersonaMemory : creates
+  ExtractionAgent ..> WhatsAppParser : uses
+
+  BaseAgent --> LLMAdapter
+  BaseAgent --> ActivityLog
+  ActivityLog *-- AgentEvent
+
+  PresenceEngine ..> PresenceSnapshot : produces
+  PresenceSnapshot --> PresenceState
+
+  Platform *-- PersonaMemory
+  Platform *-- ConversationMemory
+  Platform *-- ContextBuilder
+  Platform *-- ActivityLog
+  Platform *-- PresenceEngine
+  Platform o-- PendingReply
+  Platform o-- SessionStorage
+  Platform --> ConversationAgent
+  Platform --> MemoryAgent
+  Platform ..> LLMAdapter
+
+  SessionStorage ..> PersonaMemory
+  SessionStorage ..> ConversationMemory
+  WhatsAppParser ..> ParsedChat : produces
+`;
+
+const { svg } = await mermaid.render('uml-svg', diagram);
+document.getElementById('uml').innerHTML = svg;
+document.querySelector('#uml svg').style.maxWidth = '100%';
+</script>

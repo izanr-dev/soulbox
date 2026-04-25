@@ -1,0 +1,492 @@
+
+<div id="uml" style="overflow-x:auto;padding:1rem 0"></div>
+<script type="module">
+import mermaid from 'https://esm.sh/mermaid@11/dist/mermaid.esm.min.mjs';
+const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+await document.fonts.ready;
+mermaid.initialize({
+  startOnLoad: false,
+  theme: 'base',
+  fontFamily: '"Anthropic Sans", sans-serif',
+  themeVariables: {
+    darkMode: dark,
+    fontSize: '11px',
+    fontFamily: '"Anthropic Sans", sans-serif',
+    lineColor: dark ? '#9c9a92' : '#73726c',
+    textColor: dark ? '#c2c0b6' : '#3d3d3a',
+    classText: dark ? '#c2c0b6' : '#3d3d3a',
+    background: 'transparent',
+    mainBkg: dark ? '#2c2c2a' : '#f1efe8',
+    nodeBorder: dark ? '#5f5e5a' : '#888780',
+    primaryColor: dark ? '#2c2c2a' : '#f1efe8',
+    primaryBorderColor: dark ? '#5f5e5a' : '#888780',
+    primaryTextColor: dark ? '#c2c0b6' : '#3d3d3a',
+  }
+});
+
+const diagram = `
+classDiagram
+  direction TB
+
+  %% ────────────────────────────────────────
+  %% ENUMERATIONS
+  %% ────────────────────────────────────────
+
+  class PersonaMode {
+    <<enumeration>>
+    CRAFTED
+    MIRRORED
+  }
+
+  class WarmthState {
+    <<enumeration>>
+    EFFUSIVE
+    NEUTRAL
+    DRY
+    PLAYFUL
+  }
+
+  class PresenceState {
+    <<enumeration>>
+    AWAKE
+    SLEEPING
+    BUSY
+  }
+
+  class TriggerType {
+    <<enumeration>>
+    INACTIVITY
+    KEY_DATE
+    RANDOM_IMPULSE
+    NIGHT_OWL
+  }
+
+  class LLMBackend {
+    <<enumeration>>
+    GEMINI
+    DEEPSEEK
+    GEMMA_MLX
+  }
+
+  %% ────────────────────────────────────────
+  %% INTERFACES
+  %% ────────────────────────────────────────
+
+  class Promptable {
+    <<interface>>
+    +to_prompt_fragment() str*
+  }
+
+  class LLMAdapter {
+    <<Protocol>>
+    +backend : LLMBackend
+    +complete(system: str, messages: list, max_tokens: int) str*
+    +stream(system: str, messages: list) Iterator*
+  }
+
+  %% ────────────────────────────────────────
+  %% LLM ADAPTER IMPLEMENTATIONS
+  %% ────────────────────────────────────────
+
+  class GeminiAdapter {
+    -_api_key : str
+    -_model : str
+    +backend : LLMBackend
+    +complete(system: str, messages: list, max_tokens: int) str
+    +stream(system: str, messages: list) Iterator
+    -_to_gemini_format(messages: list) list
+  }
+
+  class DeepSeekAdapter {
+    -_api_key : str
+    -_model : str
+    +backend : LLMBackend
+    +complete(system: str, messages: list, max_tokens: int) str
+    +stream(system: str, messages: list) Iterator
+  }
+
+  class GemmaMLXAdapter {
+    -_model_path : str
+    -_model_name : str
+    -_max_memory_gb : float
+    +backend : LLMBackend
+    +complete(system: str, messages: list, max_tokens: int) str
+    +stream(system: str, messages: list) Iterator
+    -_load_model() None
+    -_unload_model() None
+  }
+
+  %% ────────────────────────────────────────
+  %% SUPPORTING DATACLASSES
+  %% ────────────────────────────────────────
+
+  class Turn {
+    <<dataclass>>
+    +role : str
+    +content : str
+    +timestamp : datetime
+  }
+
+  class KeyDate {
+    <<dataclass>>
+    +label : str
+    +date : date
+    +recurs_yearly : bool
+  }
+
+  class BehaviorRoll {
+    <<dataclass frozen>>
+    +warmth : WarmthState
+    +length_bias : float
+    +take_init : bool
+  }
+
+  class MemoryDelta {
+    <<TypedDict>>
+    +field : str
+    +value : Any
+    +target : str
+  }
+
+  class ParsedChat {
+    <<dataclass>>
+    +participants : list~str~
+    +turns : list~Turn~
+    +date_range : tuple~date_date~
+  }
+
+  %% ────────────────────────────────────────
+  %% MEMORY PACKAGE
+  %% ────────────────────────────────────────
+
+  class Memory {
+    <<abstract>>
+    #_merge(delta: dict) None
+    +apply_delta(delta: dict)* None
+  }
+
+  class SelfMemory {
+    -_name : str
+    -_character : str
+    -_style : str
+    -_humor_style : str
+    -_vocabulary : list~str~
+    -_speech_patterns : list~str~
+    -_interests : list~str~
+    -_dislikes : list~str~
+    -_backstory : str
+    -_mode : PersonaMode
+    +name() str
+    +mode() PersonaMode
+    +to_prompt_fragment() str
+    +apply_delta(delta: dict) None
+  }
+
+  class UserMemory {
+    -_name : str
+    -_traits : list~str~
+    -_key_dates : list~KeyDate~
+    -_shared_events : list~str~
+    -_known_concerns : list~str~
+    -_preferences : dict~str_str~
+    -_inside_jokes : list~str~
+    -_last_topics : list~str~
+    +name() str
+    +to_prompt_fragment() str
+    +apply_delta(delta: dict) None
+  }
+
+  class PersonaMemory {
+    <<Pydantic>>
+    -_self_mem : SelfMemory
+    -_user_mem : UserMemory
+    -_completeness : float
+    -_last_updated : datetime
+    +id : UUID
+    +mode : PersonaMode
+    +completeness() float
+    +update_completeness(score: float) None
+    +apply_self_delta(delta: dict) None
+    +apply_user_delta(delta: dict) None
+    +to_prompt_fragment() str
+  }
+
+  class ConversationMemory {
+    <<Pydantic>>
+    -_history : list~Turn~
+    -_history_summary : str
+    -_max_turns : int
+    +id : UUID
+    +persona_id : UUID
+    +add_turn(turn: Turn) None
+    +needs_compression() bool
+    +apply_compression(summary: str) None
+    +to_messages() list~dict~
+  }
+
+  %% ────────────────────────────────────────
+  %% CONTEXT PACKAGE
+  %% ────────────────────────────────────────
+
+  class Context {
+    <<Pydantic>>
+    -_narrative : str
+    -_mood : float
+    -_energy : float
+    -_sociability : float
+    -_generated_at : datetime
+    +id : UUID
+    +persona_id : UUID
+    +mood() float
+    +energy() float
+    +sociability() float
+    +to_prompt_fragment() str
+    +is_stale(max_age_hours: int) bool
+  }
+
+  class CalendarStore {
+    <<Pydantic>>
+    -_key_dates : list~KeyDate~
+    -_sleep_time_base : time
+    -_wake_time_base : time
+    -_sleep_offset_min : int
+    -_wake_offset_min : int
+    -_owl_night : bool
+    +id : UUID
+    +persona_id : UUID
+    +upcoming_key_dates(within_days: int) list~KeyDate~
+  }
+
+  class BehaviorProfile {
+    <<Pydantic>>
+    -_warmth_distribution : dict~WarmthState_float~
+    -_response_length_bias : float
+    -_initiation_rate : float
+    -_reply_delay_profile : float
+    +id : UUID
+    +persona_id : UUID
+    +roll_warmth() BehaviorRoll
+  }
+
+  class ContextBuilder {
+    -_persona : PersonaMemory
+    -_conversation : ConversationMemory
+    -_context : Context
+    -_calendar : CalendarStore
+    -_behavior : BehaviorProfile
+    +build_prompt(roll: BehaviorRoll, now: datetime) str
+    +build_extraction_prompt(raw_chat: str) str
+    +build_compression_prompt(history: list~Turn~) str
+    +build_completeness_prompt(persona: PersonaMemory) str
+  }
+
+  %% ────────────────────────────────────────
+  %% AGENTS PACKAGE
+  %% ────────────────────────────────────────
+
+  class BaseAgent {
+    <<abstract>>
+    -_llm : LLMAdapter
+    +system_prompt() str*
+    #_call(messages: list~dict~, system: str) str
+    +run()* Any
+  }
+
+  class ConversationAgent {
+    -_ctx : ContextBuilder
+    +system_prompt() str
+    +run(user_message: str, roll: BehaviorRoll) str
+  }
+
+  class MemoryAgent {
+    +system_prompt() str
+    +run(turn: Turn, persona: PersonaMemory) MemoryDelta
+  }
+
+  class ContextAgent {
+    +system_prompt() str
+    +run(mood: float, energy: float, sociability: float, self_mem: SelfMemory) Context
+  }
+
+  class ProactiveAgent {
+    -_ctx : ContextBuilder
+    +system_prompt() str
+    +run(trigger: TriggerType, context: Context) str
+  }
+
+  class CompressionAgent {
+    +system_prompt() str
+    +run(history: list~Turn~) str
+  }
+
+  class ExtractionAgent {
+    +system_prompt() str
+    +run(parsed_chat: ParsedChat) PersonaMemory
+  }
+
+  class CompletenessAgent {
+    +system_prompt() str
+    +run(persona: PersonaMemory) float
+  }
+
+  %% ────────────────────────────────────────
+  %% UTILS PACKAGE
+  %% ────────────────────────────────────────
+
+  class WhatsAppParser {
+    <<utility>>
+    +parse(path: Path) ParsedChat
+    -_clean_line(raw: str) str
+    -_detect_participants(turns: list~Turn~) list~str~
+  }
+
+  %% ────────────────────────────────────────
+  %% CORE PACKAGE
+  %% ────────────────────────────────────────
+
+  class PresenceEngine {
+    -_calendar : CalendarStore
+    -_state : PresenceState
+    +state() PresenceState
+    +refresh_daily_window() None
+    +update_state(now: datetime) None
+    -_compute_sleep_window() tuple~time_time~
+  }
+
+  class Scheduler {
+    -_presence : PresenceEngine
+    -_calendar : CalendarStore
+    -_behavior : BehaviorProfile
+    -_last_user_message : datetime
+    +start() None
+    +stop() None
+    -_loop() None
+    -_evaluate_triggers(now: datetime) TriggerType
+    -_inactivity_exceeded(now: datetime) bool
+    -_key_date_today() bool
+  }
+
+  class Platform {
+    -_persona : PersonaMemory
+    -_conversation : ConversationMemory
+    -_context : Context
+    -_calendar : CalendarStore
+    -_behavior : BehaviorProfile
+    -_context_builder : ContextBuilder
+    -_presence : PresenceEngine
+    -_scheduler : Scheduler
+    -_llm : LLMAdapter
+    -_conv_agent : ConversationAgent
+    -_memory_agent : MemoryAgent
+    -_context_agent : ContextAgent
+    -_proactive_agent : ProactiveAgent
+    -_compression_agent : CompressionAgent
+    -_completeness_agent : CompletenessAgent
+    -_message_queue : list~str~
+    +state() PresenceState
+    +handle_message(user_message: str) str
+    +handle_proactive(trigger: TriggerType) str
+    -_run_memory_update(turn: Turn) None
+    -_maybe_compress() None
+    -_refresh_context_if_stale() None
+    -_enqueue_while_asleep(msg: str) None
+    -_drain_queue() list~str~
+  }
+
+  %% ────────────────────────────────────────
+  %% RELATIONS — interfaces
+  %% ────────────────────────────────────────
+
+  Promptable <|.. Memory : realizes
+  Promptable <|.. PersonaMemory : realizes
+  Promptable <|.. Context : realizes
+
+  LLMAdapter <|.. GeminiAdapter : realizes
+  LLMAdapter <|.. DeepSeekAdapter : realizes
+  LLMAdapter <|.. GemmaMLXAdapter : realizes
+
+  %% ────────────────────────────────────────
+  %% RELATIONS — inheritance
+  %% ────────────────────────────────────────
+
+  Memory <|-- SelfMemory
+  Memory <|-- UserMemory
+
+  BaseAgent <|-- ConversationAgent
+  BaseAgent <|-- MemoryAgent
+  BaseAgent <|-- ContextAgent
+  BaseAgent <|-- ProactiveAgent
+  BaseAgent <|-- CompressionAgent
+  BaseAgent <|-- ExtractionAgent
+  BaseAgent <|-- CompletenessAgent
+
+  %% ────────────────────────────────────────
+  %% RELATIONS — composition
+  %% ────────────────────────────────────────
+
+  PersonaMemory *-- SelfMemory : self_mem
+  PersonaMemory *-- UserMemory : user_mem
+  ConversationMemory *-- Turn : history 0..*
+  CalendarStore *-- KeyDate : key_dates 0..*
+  ContextBuilder *-- PersonaMemory
+  ContextBuilder *-- ConversationMemory
+  ContextBuilder *-- Context
+  ContextBuilder *-- CalendarStore
+  ContextBuilder *-- BehaviorProfile
+  Platform *-- PersonaMemory
+  Platform *-- ConversationMemory
+  Platform *-- Context
+  Platform *-- CalendarStore
+  Platform *-- BehaviorProfile
+  Platform *-- ContextBuilder
+  Platform *-- PresenceEngine
+  Platform *-- Scheduler
+
+  %% ────────────────────────────────────────
+  %% RELATIONS — aggregation
+  %% ────────────────────────────────────────
+
+  UserMemory o-- KeyDate : key_dates 0..*
+
+  %% ────────────────────────────────────────
+  %% RELATIONS — dependency
+  %% ────────────────────────────────────────
+
+  BaseAgent ..> LLMAdapter : uses
+  Platform ..> LLMAdapter : injects
+  Platform ..> ConversationAgent : owns
+  Platform ..> MemoryAgent : owns
+  Platform ..> ContextAgent : owns
+  Platform ..> ProactiveAgent : owns
+  Platform ..> CompressionAgent : owns
+  Platform ..> CompletenessAgent : owns
+  ConversationAgent ..> BehaviorRoll : uses
+  ConversationAgent ..> ContextBuilder : uses
+  ProactiveAgent ..> ContextBuilder : uses
+  MemoryAgent ..> MemoryDelta : returns
+  MemoryAgent ..> PersonaMemory : updates
+  ContextAgent ..> Context : creates
+  ExtractionAgent ..> ParsedChat : receives
+  ExtractionAgent ..> PersonaMemory : creates
+  CompletenessAgent ..> PersonaMemory : reads
+  CompressionAgent ..> Turn : reads
+  BehaviorProfile ..> BehaviorRoll : creates
+  BehaviorRoll --> WarmthState : warmth
+  BehaviorProfile --> WarmthState : warmth_distribution
+  SelfMemory --> PersonaMode : mode
+  PersonaMemory --> PersonaMode : mode
+  GeminiAdapter --> LLMBackend : GEMINI
+  DeepSeekAdapter --> LLMBackend : DEEPSEEK
+  GemmaMLXAdapter --> LLMBackend : GEMMA_MLX
+  Scheduler ..> PresenceEngine : checks
+  Scheduler ..> TriggerType : evaluates
+  PresenceEngine ..> PresenceState : manages
+  PresenceEngine ..> CalendarStore : reads
+  WhatsAppParser ..> ParsedChat : creates
+  ExtractionAgent ..> WhatsAppParser : uses
+`;
+
+const { svg } = await mermaid.render('uml-svg', diagram);
+document.getElementById('uml').innerHTML = svg;
+document.querySelector('#uml svg').style.maxWidth = '100%';
+</script>
